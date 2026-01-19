@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Gemini Models & API Checker</title>
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f4f6;
+    padding: 40px;
+}
+input, button {
+    padding: 10px;
+    margin-top: 10px;
+    width: 350px;
+}
+button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+pre {
+    background: #111827;
+    color: #e5e7eb;
+    padding: 15px;
+    margin-top: 20px;
+    max-height: 400px;
+    overflow: auto;
+    font-size: 13px;
+}
+.success { color: green; }
+.warn { color: orange; }
+.error { color: red; }
+</style>
+</head>
+<body>
+
+<h2>Gemini API – All Models Checker</h2>
+
+<input id="apiKey" type="password" placeholder="AIzaSy..." />
+<br>
+<button onclick="checkGemini()">Check Models</button>
+
+<div id="status"></div>
+<pre id="output"></pre>
+
+<script>
+async function checkGemini() {
+    const key = document.getElementById("apiKey").value.trim();
+    const status = document.getElementById("status");
+    const output = document.getElementById("output");
+
+    output.textContent = "";
+    status.textContent = "";
+
+    if (!/^AIzaSy[A-Za-z0-9_-]{20,}$/.test(key)) {
+        status.innerHTML = "<span class='error'>❌ Invalid API key format</span>";
+        return;
+    }
+
+    status.innerText = "Fetching models...";
+
+    try {
+        // 1️⃣ Get all models
+        const modelRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1/models?key=${key}`
+        );
+        const modelData = await modelRes.json();
+
+        if (!modelRes.ok) {
+            status.innerHTML = "<span class='error'>❌ " + modelData.error.message + "</span>";
+            return;
+        }
+
+        const models = modelData.models || [];
+        status.innerHTML = `<span class='success'>✅ ${models.length} models found</span>`;
+
+        for (const model of models) {
+            const name = model.name;
+            const methods = model.supportedGenerationMethods || [];
+
+            output.textContent += `\nModel: ${name}\n`;
+            output.textContent += `Methods: ${methods.join(", ") || "None"}\n`;
+
+            // 2️⃣ Test only generateContent models
+            if (methods.includes("generateContent")) {
+                try {
+                    const test = await fetch(
+                        `https://generativelanguage.googleapis.com/v1/${name}:generateContent?key=${key}`,
+                        {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                contents: [{
+                                    role: "user",
+                                    parts: [{ text: "ping" }]
+                                }]
+                            })
+                        }
+                    );
+
+                    const testData = await test.json();
+
+                    if (test.ok) {
+                        output.textContent += "Status: ✅ Working\n\n";
+                    } else if (testData.error?.code === 429) {
+                        output.textContent += "Status: ⚠️ Quota exceeded\n\n";
+                    } else {
+                        output.textContent += "Status: ❌ " + testData.error.message + "\n\n";
+                    }
+                } catch {
+                    output.textContent += "Status: ❌ Network error\n\n";
+                }
+            } else {
+                output.textContent += "Status: ⏭ Not supported\n\n";
+            }
+        }
+
+    } catch (err) {
+        status.innerHTML = "<span class='error'>❌ Network error</span>";
+    }
+}
+</script>
+
+</body>
+</html>
